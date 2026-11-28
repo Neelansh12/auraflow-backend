@@ -16,6 +16,7 @@ export interface IEvent {
 }
 
 export interface ICommunication extends Document {
+  ownerId: Types.ObjectId;
   customerId: string;
   campaignId: Types.ObjectId;
   channel: string;
@@ -49,6 +50,12 @@ const eventSchema = new Schema<IEvent>(
 
 const communicationSchema = new Schema<ICommunication>(
   {
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     customerId: {
       type: String,
       ref: "Customer",

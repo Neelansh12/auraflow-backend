@@ -14,11 +14,11 @@ export const campaignAnalytics = asyncHandler(async (req: Request, res: Response
     return;
   }
 
-  const data = await getCampaignAnalytics(campaignId);
+  const data = await getCampaignAnalytics(campaignId, res.locals.authUserId);
   res.status(200).json({ success: true, data });
 });
 
 export const globalAnalytics = asyncHandler(async (_req: Request, res: Response) => {
-  const data = await getGlobalAnalytics();
+  const data = await getGlobalAnalytics(res.locals.authUserId);
   res.status(200).json({ success: true, data });
 });

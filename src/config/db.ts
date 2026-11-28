@@ -4,6 +4,8 @@
 import mongoose from "mongoose";
 import { env } from "./env";
 import { logger } from "../utils/logger";
+import { User } from "../models/User";
+import { migrateLegacyTenantData } from "../services/tenant-migration.service";
 
 export async function connectDB(): Promise<void> {
   try {
@@ -11,6 +13,8 @@ export async function connectDB(): Promise<void> {
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
     });
+    await User.init();
+    await migrateLegacyTenantData();
     logger.info("✅ MongoDB connected");
   } catch (err) {
     logger.error({ err }, "❌ MongoDB connection failed");

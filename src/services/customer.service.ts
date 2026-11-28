@@ -1,18 +1,20 @@
 import { Customer } from "../models/Customer";
 import { Order } from "../models/Order";
+import { Types } from "mongoose";
 import { parseCustomerCSV, ParsedCustomer, parseOrderCSV, ParsedOrder } from "../utils/csvParser";
 import { generateIntelligenceReport } from "../services/gemini.service";
 import { logger } from "../utils/logger";
 
-export async function uploadCustomersFromCsv(buffer: Buffer): Promise<{ count: number }> {
+export async function uploadCustomersFromCsv(buffer: Buffer, ownerId: string): Promise<{ count: number }> {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const rows = await parseCustomerCSV(buffer);
   if (rows.length === 0) {
     throw new Error("No valid rows found in CSV. Ensure name and email columns exist.");
   }
   const ops = rows.map((row: ParsedCustomer) => ({
     updateOne: {
-      filter: { email: row.email },
-      update: { $set: row },
+      filter: { ownerId: ownerObjectId, email: row.email },
+      update: { $set: { ...row, ownerId: ownerObjectId } },
       upsert: true,
     },
   }));
@@ -22,21 +24,23 @@ export async function uploadCustomersFromCsv(buffer: Buffer): Promise<{ count: n
   return { count };
 }
 
-export async function getCustomers(page: number, limit: number) {
+export async function getCustomers(page: number, limit: number, ownerId: string) {
   const skip = (page - 1) * limit;
   const [data, total] = await Promise.all([
-    Customer.find({}).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-    Customer.countDocuments({}),
+    Customer.find({ ownerId }).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    Customer.countDocuments({ ownerId }),
   ]);
   return { data, total };
 }
 
-export async function getDashboardStats() {
+export async function getDashboardStats(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000);
   const [totalCustomers, totalOrders, spendAgg, tierAgg, inactiveCount] = await Promise.all([
-    Customer.countDocuments({}),
-    Order.countDocuments({}),
+    Customer.countDocuments({ ownerId }),
+    Order.countDocuments({ ownerId }),
     Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       {
         $group: {
           _id: null,
@@ -45,8 +49,11 @@ export async function getDashboardStats() {
         },
       },
     ]),
-    Customer.aggregate([{ $group: { _id: "$loyaltyTier", count: { $sum: 1 } } }]),
-    Customer.countDocuments({ lastOrderDate: { $lt: ninetyDaysAgo } }),
+    Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
+      { $group: { _id: "$loyaltyTier", count: { $sum: 1 } } },
+    ]),
+    Customer.countDocuments({ ownerId, lastOrderDate: { $lt: ninetyDaysAgo } }),
   ]);
   return {
     totalCustomers,
@@ -58,11 +65,13 @@ export async function getDashboardStats() {
   };
 }
 
-export async function getCustomerIntelligenceReport() {
+export async function getCustomerIntelligenceReport(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000);
   const [totalCustomers, spendAgg, tierAgg, categoryAgg, inactiveCount, daysAgg] = await Promise.all([
-    Customer.countDocuments({}),
+    Customer.countDocuments({ ownerId }),
     Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       {
         $group: {
           _id: null,
@@ -72,14 +81,18 @@ export async function getCustomerIntelligenceReport() {
         },
       },
     ]),
-    Customer.aggregate([{ $group: { _id: "$loyaltyTier", count: { $sum: 1 } } }]),
+    Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
+      { $group: { _id: "$loyaltyTier", count: { $sum: 1 } } },
+    ]),
     Order.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       { $group: { _id: "$category", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
-    Customer.countDocuments({ lastOrderDate: { $lt: ninetyDaysAgo } }),
+    Customer.countDocuments({ ownerId, lastOrderDate: { $lt: ninetyDaysAgo } }),
     Customer.aggregate([
-      { $match: { lastOrderDate: { $exists: true, $ne: null } } },
+      { $match: { ownerId: ownerObjectId, lastOrderDate: { $exists: true, $ne: null } } },
       {
         $group: {
           _id: null,
@@ -99,7 +112,7 @@ export async function getCustomerIntelligenceReport() {
   const totalRevenue = spendAgg[0]?.totalRevenue ?? 0;
   const avgDaysSinceOrder = daysAgg[0]?.avgDays ?? 0;
 
-  const totalOrders = await Order.countDocuments({});
+  const totalOrders = await Order.countDocuments({ ownerId });
   const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
   const stats = {
@@ -119,11 +132,13 @@ export async function getCustomerIntelligenceReport() {
 
 export const processCustomerCSV = uploadCustomersFromCsv;
 
-export async function getCustomerStats() {
+export async function getCustomerStats(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000);
   const [totalCustomers, spendAgg, tierAgg, categoryAgg, inactiveCount, daysAgg] = await Promise.all([
-    Customer.countDocuments({}),
+    Customer.countDocuments({ ownerId }),
     Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       {
         $group: {
           _id: null,
@@ -132,14 +147,18 @@ export async function getCustomerStats() {
         },
       },
     ]),
-    Customer.aggregate([{ $group: { _id: "$loyaltyTier", count: { $sum: 1 } } }]),
+    Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
+      { $group: { _id: "$loyaltyTier", count: { $sum: 1 } } },
+    ]),
     Order.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       { $group: { _id: "$category", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
-    Customer.countDocuments({ lastOrderDate: { $lt: ninetyDaysAgo } }),
+    Customer.countDocuments({ ownerId, lastOrderDate: { $lt: ninetyDaysAgo } }),
     Customer.aggregate([
-      { $match: { lastOrderDate: { $exists: true, $ne: null } } },
+      { $match: { ownerId: ownerObjectId, lastOrderDate: { $exists: true, $ne: null } } },
       {
         $group: {
           _id: null,
@@ -160,7 +179,7 @@ export async function getCustomerStats() {
   const avgOrderCount = spendAgg[0]?.avgOrderCount ?? 0;
   const avgDaysSinceOrder = daysAgg[0]?.avgDays ?? 0;
 
-  const totalOrders = await Order.countDocuments({});
+  const totalOrders = await Order.countDocuments({ ownerId });
   const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
   return {
@@ -177,13 +196,13 @@ export async function getCustomerStats() {
   };
 }
 
-async function recalculateCustomerMetrics(customerIds: string[]) {
+async function recalculateCustomerMetrics(customerIds: string[], ownerId: string) {
   for (const customerId of customerIds) {
     try {
-      const customer = await Customer.findOne({ customerId });
+      const customer = await Customer.findOne({ ownerId, customerId });
       if (!customer) continue;
 
-      const customerOrders = await Order.find({ customerId }).lean();
+      const customerOrders = await Order.find({ ownerId, customerId }).lean();
       if (customerOrders.length === 0) continue;
 
       const totalSpend = customerOrders.reduce((sum, o) => sum + o.amount, 0);
@@ -197,7 +216,7 @@ async function recalculateCustomerMetrics(customerIds: string[]) {
       else if (totalSpend >= 1500) loyaltyTier = "Silver";
 
       await Customer.updateOne(
-        { customerId },
+        { ownerId, customerId },
         { $set: { totalSpend, orderCount, lastOrderDate, loyaltyTier } }
       );
     } catch (err: any) {
@@ -206,7 +225,8 @@ async function recalculateCustomerMetrics(customerIds: string[]) {
   }
 }
 
-export async function uploadOrdersFromCsv(buffer: Buffer): Promise<{ count: number }> {
+export async function uploadOrdersFromCsv(buffer: Buffer, ownerId: string): Promise<{ count: number }> {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const rows = await parseOrderCSV(buffer);
   if (rows.length === 0) {
     throw new Error("No valid rows found in CSV. Ensure orderId and either customerId or customerEmail exist.");
@@ -216,7 +236,7 @@ export async function uploadOrdersFromCsv(buffer: Buffer): Promise<{ count: numb
     new Set(rows.map((r) => r.customerEmail).filter((email): email is string => Boolean(email)))
   );
   const customers = emails.length > 0
-    ? await Customer.find({ email: { $in: emails } }).select("email customerId").lean()
+    ? await Customer.find({ ownerId, email: { $in: emails } }).select("email customerId").lean()
     : [];
   const customerMap = new Map(customers.map((c) => [c.email, c.customerId]));
 
@@ -224,9 +244,10 @@ export async function uploadOrdersFromCsv(buffer: Buffer): Promise<{ count: numb
     const customerId = row.customerId || (row.customerEmail ? customerMap.get(row.customerEmail) || row.customerEmail : undefined);
     return {
       updateOne: {
-        filter: { orderId: row.orderId },
+        filter: { ownerId: ownerObjectId, orderId: row.orderId },
         update: {
           $set: {
+            ownerId: ownerObjectId,
             orderId: row.orderId,
             customerId,
             productName: row.productName || "Cosmetics Purchase",
@@ -248,7 +269,7 @@ export async function uploadOrdersFromCsv(buffer: Buffer): Promise<{ count: numb
   const customerIds = Array.from(
     new Set(rows.map((row) => row.customerId || (row.customerEmail ? customerMap.get(row.customerEmail) : undefined)).filter((id): id is string => Boolean(id)))
   );
-  recalculateCustomerMetrics(customerIds).catch((err) =>
+  recalculateCustomerMetrics(customerIds, ownerId).catch((err) =>
     logger.error({ err }, "Failed to trigger background recalculation of customer metrics")
   );
 

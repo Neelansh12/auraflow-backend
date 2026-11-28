@@ -2,6 +2,7 @@
 // Purpose: Campaign creation, message generation, launching, and listing.
 
 import axios from "axios";
+import { Types } from "mongoose";
 import { env } from "../config/env";
 import { Campaign, ICampaign } from "../models/Campaign";
 import { Communication } from "../models/Communication";
@@ -9,6 +10,7 @@ import { Customer } from "../models/Customer";
 import { generateCampaignMessage, generateCampaignSummary } from "../services/gemini.service";
 import { buildAudience } from "../services/audience.service";
 import { logger } from "../utils/logger";
+import { getInternalChannelToken } from "../utils/internalChannelToken";
 
 export async function generateMessage(args: {
   objective: string;
@@ -39,6 +41,7 @@ function personalizeMessage(template: string, customer: {
 
 async function sendCampaignCommsToChannel(
   campaignId: string,
+  ownerId: string,
   comms: { _id: any; customerId: string; message: string }[],
   channel: string
 ) {
@@ -57,9 +60,14 @@ async function sendCampaignCommsToChannel(
           await axios.post(channelUrl, {
             communicationId: String(comm._id),
             campaignId,
+            ownerId,
             customerId: comm.customerId,
             channel,
             message: comm.message,
+          }, {
+            headers: {
+              "x-auraflow-internal-channel": getInternalChannelToken(),
+            },
           });
         } catch (err: any) {
           logger.error({ err: err.message, commId: comm._id }, "Failed to call Channel API for communication");
@@ -72,7 +80,7 @@ async function sendCampaignCommsToChannel(
   const completionDelay = Math.min(comms.length * 500 + 10000, 60000);
   setTimeout(async () => {
     try {
-      await Campaign.findByIdAndUpdate(campaignId, { status: "COMPLETED" });
+      await Campaign.findOneAndUpdate({ _id: campaignId, ownerId }, { status: "COMPLETED" });
       logger.info({ campaignId }, "Campaign completion timer: campaign marked COMPLETED");
     } catch (err: any) {
       logger.error({ campaignId, err: err.message }, "Failed to update campaign status to COMPLETED");
@@ -80,7 +88,7 @@ async function sendCampaignCommsToChannel(
   }, completionDelay);
 }
 
-async function runLaunchProcessInBackground(campaignId: string, payload: {
+async function runLaunchProcessInBackground(campaignId: string, ownerId: string, payload: {
   naturalLanguageQuery: string;
   channel: ICampaign["channel"];
   message: string;
@@ -97,15 +105,16 @@ async function runLaunchProcessInBackground(campaignId: string, payload: {
 
   if (payload.audienceFilter && Object.keys(payload.audienceFilter).length > 0) {
     logger.info({ campaignId }, "Reusing persisted preview audienceFilter for campaign launch");
-    const audienceSize = await Customer.countDocuments(payload.audienceFilter);
+    const audienceFilter = { $and: [{ ownerId }, payload.audienceFilter] };
+    const audienceSize = await Customer.countDocuments(audienceFilter);
     audience = {
       audienceSize,
-      filter: payload.audienceFilter,
+      filter: audienceFilter,
       reasoning: payload.aiReasoning || "Reused filter matching preview count",
     };
   } else {
     logger.info({ campaignId }, "Fallback: building audience via Gemini");
-    const built = await buildAudience(payload.naturalLanguageQuery);
+    const built = await buildAudience(payload.naturalLanguageQuery, ownerId);
     audience = {
       audienceSize: built.audienceSize,
       filter: built.filter,
@@ -114,7 +123,7 @@ async function runLaunchProcessInBackground(campaignId: string, payload: {
   }
   
   // Update campaign details in the DB with resolved filter and final audience size
-  await Campaign.findByIdAndUpdate(campaignId, {
+  await Campaign.findOneAndUpdate({ _id: campaignId, ownerId }, {
     audienceSize:   audience.audienceSize,
     audienceFilter: audience.filter,
     mongoFilter:    audience.filter,
@@ -122,13 +131,13 @@ async function runLaunchProcessInBackground(campaignId: string, payload: {
   });
 
   if (audience.audienceSize === 0) {
-    await Campaign.findByIdAndUpdate(campaignId, { status: "FAILED" });
+    await Campaign.findOneAndUpdate({ _id: campaignId, ownerId }, { status: "FAILED" });
     logger.warn({ campaignId }, "Background Launch: resolved audience is empty, campaign status set to FAILED");
     return;
   }
 
   // Fetch all matching customer docs with required fields for personalization
-  const customerDocs = await Customer.find(audience.filter)
+  const customerDocs = await Customer.find({ $and: [{ ownerId }, audience.filter] })
     .select("customerId name preferredCategory city loyaltyTier")
     .lean();
 
@@ -136,6 +145,7 @@ async function runLaunchProcessInBackground(campaignId: string, payload: {
   const commDocs = customerDocs.map((customer) => {
     const personalizedMessage = personalizeMessage(payload.message, customer);
     return {
+      ownerId,
       customerId: customer.customerId,
       campaignId: campaignId,
       channel:    payload.channel,
@@ -158,7 +168,7 @@ async function runLaunchProcessInBackground(campaignId: string, payload: {
     customerId: c.customerId,
     message: c.message
   }));
-  await sendCampaignCommsToChannel(campaignId, commsForChannel, payload.channel);
+  await sendCampaignCommsToChannel(campaignId, ownerId, commsForChannel, payload.channel);
 }
 
 export async function createAndLaunchCampaign(payload: {
@@ -171,11 +181,12 @@ export async function createAndLaunchCampaign(payload: {
   audienceSize?: number;
   audienceFilter?: Record<string, any>;
   aiReasoning?: string;
-}) {
+}, ownerId: string) {
   const audienceSize = payload.audienceSize || 0;
 
   // Create campaign record (always starts ACTIVE)
   const campaign = await Campaign.create({
+    ownerId,
     campaignName:         payload.campaignName,
     objective:            payload.objective,
     naturalLanguageQuery: payload.naturalLanguageQuery,
@@ -190,18 +201,20 @@ export async function createAndLaunchCampaign(payload: {
   });
 
   // Kick off the launch flow in the background
-  runLaunchProcessInBackground(String(campaign._id), payload).catch((err) => {
+  runLaunchProcessInBackground(String(campaign._id), ownerId, payload).catch((err) => {
     logger.error({ err: err.message, campaignId: campaign._id }, "Error in background campaign launch");
   });
 
   return campaign;
 }
 
-export async function getCampaigns() {
-  const campaigns = await Campaign.find({}).sort({ createdAt: -1 }).lean();
+export async function getCampaigns(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
+  const campaigns = await Campaign.find({ ownerId }).sort({ createdAt: -1 }).lean();
 
   // Run a single aggregation to group counts by event types for all campaigns
   const statsAgg = await Communication.aggregate([
+    { $match: { ownerId: ownerObjectId } },
     {
       $group: {
         _id: "$campaignId",
@@ -277,8 +290,9 @@ export async function getCampaigns() {
   return campaignsWithMetrics;
 }
 
-export async function getCampaignDetails(campaignId: string) {
-  const campaign = await Campaign.findById(campaignId).lean();
+export async function getCampaignDetails(campaignId: string, ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
+  const campaign = await Campaign.findOne({ _id: campaignId, ownerId }).lean();
   if (!campaign) {
     throw Object.assign(new Error("Campaign not found"), { statusCode: 404 });
   }
@@ -286,11 +300,11 @@ export async function getCampaignDetails(campaignId: string) {
   // Run database aggregations to retrieve status and cumulative event counts in just 2 queries
   const [statusCounts, eventCounts] = await Promise.all([
     Communication.aggregate([
-      { $match: { campaignId: campaign._id } },
+      { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
       { $group: { _id: "$status", count: { $sum: 1 } } }
     ]),
     Communication.aggregate([
-      { $match: { campaignId: campaign._id } },
+      { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
       { $unwind: "$events" },
       { $group: { _id: "$events.eventType", count: { $sum: 1 } } }
     ])
@@ -348,13 +362,22 @@ export async function getCampaignDetails(campaignId: string) {
 
   // 2. Fetch the Event Timeline (unwound events joined with customer name/email)
   const timeline = await Communication.aggregate([
-    { $match: { campaignId: campaign._id } },
+    { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
     { $unwind: "$events" },
     {
       $lookup: {
         from: "customers",
-        localField: "customerId",
-        foreignField: "customerId",
+        let: { customerId: "$customerId", ownerId: "$ownerId" },
+        pipeline: [{
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$customerId", "$$customerId"] },
+                { $eq: ["$ownerId", "$$ownerId"] },
+              ],
+            },
+          },
+        }],
         as: "customerInfo"
       }
     },
@@ -376,12 +399,21 @@ export async function getCampaignDetails(campaignId: string) {
 
   // 3. Fetch Recent Communications
   const communications = await Communication.aggregate([
-    { $match: { campaignId: campaign._id } },
+    { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
     {
       $lookup: {
         from: "customers",
-        localField: "customerId",
-        foreignField: "customerId",
+        let: { customerId: "$customerId", ownerId: "$ownerId" },
+        pipeline: [{
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$customerId", "$$customerId"] },
+                { $eq: ["$ownerId", "$$ownerId"] },
+              ],
+            },
+          },
+        }],
         as: "customerInfo"
       }
     },
@@ -403,12 +435,21 @@ export async function getCampaignDetails(campaignId: string) {
 
   // 4. Fetch Top Performing Segments by grouping by loyaltyTier
   const segmentsStats = await Communication.aggregate([
-    { $match: { campaignId: campaign._id } },
+    { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
     {
       $lookup: {
         from: "customers",
-        localField: "customerId",
-        foreignField: "customerId",
+        let: { customerId: "$customerId", ownerId: "$ownerId" },
+        pipeline: [{
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$customerId", "$$customerId"] },
+                { $eq: ["$ownerId", "$$ownerId"] },
+              ],
+            },
+          },
+        }],
         as: "customerInfo"
       }
     },

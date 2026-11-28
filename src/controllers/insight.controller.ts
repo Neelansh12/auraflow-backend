@@ -6,7 +6,8 @@ import { getCustomerStats } from "../services/customer.service";
 import { InsightReport } from "../models/InsightReport";
 
 export const generateReport = asyncHandler(async (req: Request, res: Response) => {
-  const stats = await getCustomerStats();
+  const ownerId = res.locals.authUserId;
+  const stats = await getCustomerStats(ownerId);
   const reportData = await generateIntelligenceReport({
     totalCustomers: stats.totalCustomers,
     totalRevenue: Math.round(stats.totalRevenue),
@@ -18,6 +19,7 @@ export const generateReport = asyncHandler(async (req: Request, res: Response) =
   });
 
   const report = await InsightReport.create({
+    ownerId,
     generatedAt: new Date(),
     reportData: stats,
     insights: reportData.insights.map((ins) => ({
@@ -38,12 +40,12 @@ export const generateReport = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const getRecentReport = asyncHandler(async (_req: Request, res: Response) => {
-  const report = await InsightReport.findOne({}).sort({ generatedAt: -1 }).lean();
+  const report = await InsightReport.findOne({ ownerId: res.locals.authUserId }).sort({ generatedAt: -1 }).lean();
   res.status(200).json({ success: true, data: report });
 });
 
 export const getReportById = asyncHandler(async (req: Request, res: Response) => {
-  const report = await InsightReport.findById(req.params.id).lean();
+  const report = await InsightReport.findOne({ _id: req.params.id, ownerId: res.locals.authUserId }).lean();
   if (!report) {
     res.status(404).json({ success: false, message: "Report not found" });
     return;
@@ -52,7 +54,7 @@ export const getReportById = asyncHandler(async (req: Request, res: Response) =>
 });
 
 export const listReports = asyncHandler(async (_req: Request, res: Response) => {
-  const reports = await InsightReport.find({})
+  const reports = await InsightReport.find({ ownerId: res.locals.authUserId })
     .select("_id generatedAt")
     .sort({ generatedAt: -1 })
     .limit(10)

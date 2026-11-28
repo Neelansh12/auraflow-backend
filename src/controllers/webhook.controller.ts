@@ -12,6 +12,7 @@ const EVENT_TYPES = [
 
 const webhookSchema = z.object({
   communicationId: z.string().min(1),
+  ownerId:         z.string().min(1),
   eventType:       z.enum(EVENT_TYPES),
   timestamp:       z.string().datetime().optional(),
 });
@@ -25,11 +26,11 @@ export const receiveWebhook = asyncHandler(async (req: Request, res: Response) =
     return;
   }
 
-  const { communicationId, eventType, timestamp } = webhookSchema.parse(req.body);
+  const { communicationId, ownerId, eventType, timestamp } = webhookSchema.parse(req.body);
   const ts = timestamp ? new Date(timestamp) : new Date();
 
   // Check if communication document exists
-  const exists = await Communication.exists({ _id: communicationId });
+  const exists = await Communication.exists({ _id: communicationId, ownerId });
   if (!exists) {
     res.status(404).json({ success: false, message: "Communication record not found" });
     return;
@@ -39,6 +40,7 @@ export const receiveWebhook = asyncHandler(async (req: Request, res: Response) =
   const result = await Communication.updateOne(
     {
       _id: communicationId,
+      ownerId,
       "events.eventType": { $ne: eventType },
     },
     {
@@ -51,7 +53,7 @@ export const receiveWebhook = asyncHandler(async (req: Request, res: Response) =
   if (isDuplicate) {
     // If it is duplicate, ensure status is still correct
     await Communication.updateOne(
-      { _id: communicationId },
+      { _id: communicationId, ownerId },
       { $set: { status: eventType } }
     );
   }

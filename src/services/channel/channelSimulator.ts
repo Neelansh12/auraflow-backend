@@ -17,7 +17,7 @@ const PROB_DELIVERED = 0.90;  // of SENT, 90% chance to be DELIVERED, 10% FAILED
 const PROB_OPENED = 0.70;     // of DELIVERED, 70% chance to be OPENED (fallback)
 const PROB_CLICKED = 0.45;    // of OPENED, 45% chance to be CLICKED (fallback)
 
-async function triggerWebhook(communicationId: string, eventType: string) {
+async function triggerWebhook(communicationId: string, ownerId: string, eventType: string) {
   try {
     const isLocal = !env.WEBHOOK_BASE_URL || env.WEBHOOK_BASE_URL.includes("localhost") || env.WEBHOOK_BASE_URL.includes("127.0.0.1");
     const baseUrl = isLocal ? `http://127.0.0.1:${env.PORT}` : env.WEBHOOK_BASE_URL;
@@ -27,6 +27,7 @@ async function triggerWebhook(communicationId: string, eventType: string) {
       webhookUrl,
       {
         communicationId,
+        ownerId,
         eventType,
         timestamp: new Date().toISOString(),
       },
@@ -47,11 +48,12 @@ async function triggerWebhook(communicationId: string, eventType: string) {
 export async function simulateLifecycle(payload: {
   communicationId: string;
   campaignId: string;
+  ownerId: string;
   customerId: string;
   channel: string;
   message: string;
 }): Promise<void> {
-  const { communicationId, customerId } = payload;
+  const { communicationId, customerId, ownerId } = payload;
 
   try {
     // Determine segment-specific probabilities (Safe mode)
@@ -59,7 +61,7 @@ export async function simulateLifecycle(payload: {
     let probClicked = PROB_CLICKED;
 
     try {
-      const customer = await Customer.findOne({ customerId }).lean();
+      const customer = await Customer.findOne({ ownerId, customerId }).lean();
       if (customer) {
         const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000);
         const isInactive = customer.lastOrderDate && new Date(customer.lastOrderDate) < ninetyDaysAgo;
@@ -88,36 +90,36 @@ export async function simulateLifecycle(payload: {
     // ── SENT ─────────────────────────────────────────────────────────
     await randomDelay(1000, 3000);
     if (Math.random() < PROB_SENT) {
-      await triggerWebhook(communicationId, "SENT");
+      await triggerWebhook(communicationId, ownerId, "SENT");
     } else {
-      await triggerWebhook(communicationId, "FAILED");
+      await triggerWebhook(communicationId, ownerId, "FAILED");
       return;
     }
 
     // ── DELIVERED ─────────────────────────────────────────────────────
     await randomDelay(2000, 5000);
     if (Math.random() < PROB_DELIVERED) {
-      await triggerWebhook(communicationId, "DELIVERED");
+      await triggerWebhook(communicationId, ownerId, "DELIVERED");
     } else {
-      await triggerWebhook(communicationId, "FAILED");
+      await triggerWebhook(communicationId, ownerId, "FAILED");
       return;
     }
 
     // ── OPENED ────────────────────────────────────────────────────────
     if (Math.random() < probOpened) {
       await randomDelay(2000, 6000);
-      await triggerWebhook(communicationId, "OPENED");
+      await triggerWebhook(communicationId, ownerId, "OPENED");
 
       // ── CLICKED ──────────────────────────────────────────────────────
       if (Math.random() < probClicked) {
         await randomDelay(1000, 4000);
-        await triggerWebhook(communicationId, "CLICKED");
+        await triggerWebhook(communicationId, ownerId, "CLICKED");
 
         // ── PURCHASED ────────────────────────────────────────────────────
         const PROB_PURCHASED = 0.18; // 18% of clicked convert to purchase
         if (Math.random() < PROB_PURCHASED) {
           await randomDelay(2000, 5000);
-          await triggerWebhook(communicationId, "PURCHASED");
+          await triggerWebhook(communicationId, ownerId, "PURCHASED");
         }
       }
     }

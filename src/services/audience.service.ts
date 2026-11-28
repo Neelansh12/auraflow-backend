@@ -2,25 +2,31 @@
 // Purpose: Build audience segment by calling Gemini API to convert query to MongoDB filter, and then explaining why the segment is valuable.
 
 import { Customer } from "../models/Customer";
+import { Types } from "mongoose";
 import { buildMongoFilter, explainSegment } from "../services/gemini.service";
 import { logger } from "../utils/logger";
 
-async function buildStats() {
+async function buildStats(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   const [total, spendAgg, tierAgg, categoryAgg, cityAgg] = await Promise.all([
-    Customer.countDocuments({}),
-    Customer.aggregate([{ $group: { _id: null, avg: { $avg: "$totalSpend" } } }]),
+    Customer.countDocuments({ ownerId }),
     Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
+      { $group: { _id: null, avg: { $avg: "$totalSpend" } } },
+    ]),
+    Customer.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       { $group: { _id: "$loyaltyTier", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
     Customer.aggregate([
-      { $match: { preferredCategory: { $exists: true, $ne: null } } },
+      { $match: { ownerId: ownerObjectId, preferredCategory: { $exists: true, $ne: null } } },
       { $group: { _id: "$preferredCategory", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 6 },
     ]),
     Customer.aggregate([
-      { $match: { city: { $exists: true, $ne: null } } },
+      { $match: { ownerId: ownerObjectId, city: { $exists: true, $ne: null } } },
       { $group: { _id: "$city" } },
       { $limit: 12 },
     ]),
@@ -66,9 +72,9 @@ function sanitizeFilter(filter: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
-export async function buildAudience(query: string) {
+export async function buildAudience(query: string, ownerId: string) {
   if (!query?.trim()) throw new Error("Query cannot be empty");
-  const stats = await buildStats();
+  const stats = await buildStats(ownerId);
   if (stats.totalCustomers === 0) {
     throw new Error("No customers found. Please upload customer data first.");
   }
@@ -78,11 +84,12 @@ export async function buildAudience(query: string) {
   logger.debug({ filter }, "Raw filter from Gemini");
   const safeFilter = sanitizeFilter(filter);
   logger.debug({ safeFilter }, "Sanitized MongoDB filter");
+  const ownedFilter = { $and: [{ ownerId }, safeFilter] };
 
   // Get matching count and sample customers
   const [audienceSize, sampleCustomers] = await Promise.all([
-    Customer.countDocuments(safeFilter),
-    Customer.find(safeFilter)
+    Customer.countDocuments(ownedFilter),
+    Customer.find(ownedFilter)
       .limit(5)
       .select("name email loyaltyTier totalSpend city")
       .lean(),
@@ -92,5 +99,5 @@ export async function buildAudience(query: string) {
   const naturalLanguageExplanation = await explainSegment(query, audienceSize, safeFilter);
   const reasoning = naturalLanguageExplanation;
 
-  return { audienceSize, sampleCustomers, filter: safeFilter, reasoning, naturalLanguageExplanation };
+  return { audienceSize, sampleCustomers, filter: ownedFilter, reasoning, naturalLanguageExplanation };
 }

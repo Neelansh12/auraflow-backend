@@ -1,7 +1,8 @@
 // Path: auraflow-backend/src/models/InsightReport.ts
-import { Schema, model, Document } from "mongoose";
+import { Schema, model, Document, Types } from "mongoose";
 
 export interface IInsightReport extends Document {
+  ownerId: Types.ObjectId;
   generatedAt: Date;
   reportData: Record<string, any>;
   summary?: string;
@@ -24,6 +25,12 @@ export interface IInsightReport extends Document {
 
 const insightReportSchema = new Schema<IInsightReport>(
   {
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     generatedAt: {
       type: Date,
       required: true,

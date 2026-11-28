@@ -11,6 +11,7 @@ const EnvSchema = z.object({
   MONGODB_URI:       z.string().min(1, "MONGODB_URI is required"),
   GEMINI_API_KEY:    z.string().min(1, "GEMINI_API_KEY is required"),
   WEBHOOK_SECRET:    z.string().min(1, "WEBHOOK_SECRET is required"),
+  AUTH_SECRET:       z.string().min(32, "AUTH_SECRET must contain at least 32 characters"),
   FRONTEND_URL:      z.string().default("http://localhost:3000"),
   WEBHOOK_BASE_URL:  z.preprocess((val) => {
     const s = String(val);

@@ -51,6 +51,12 @@ AuraFlow is built to simplify these workflows. It leverages LLMs as core executi
 8. **Webhook Processing**: Receives and processes event callbacks atomically to prevent race conditions during updates.
 9. **Analytics Dashboard**: Tracks delivery funnels, conversion rates, open rates, and click-through metrics under a unified group aggregation model.
 10. **AI Advisor**: LLM-powered context-aware assistant loaded with direct business performance statistics.
+11. **Account Authentication**: Supports account registration and login with unique usernames, hashed passwords, and secure sessions.
+12. **Account Data Isolation**: Customer, order, campaign, communication, and insight records are scoped to the authenticated account.
+
+### Existing database data
+
+On startup, the backend assigns legacy records without an owner to the `test_user` account, preserving that account's existing dataset. The migration also replaces globally unique customer and order identifiers with per-account unique indexes. If legacy records exist but no `test_user` account is present, startup stops with an explicit error rather than assigning the data to the wrong account. New registrations start with isolated data and do not inherit another account's records.
 
 ---
 
@@ -147,6 +153,7 @@ AuraFlow/
 | `FRONTEND_URL` | Base URL of frontend for CORS | `http://localhost:3000` |
 | `WEBHOOK_BASE_URL` | App public address for webhook routing | `http://localhost:5000` |
 | `WEBHOOK_SECRET` | Token signature to secure webhook path | `AURAFLOW_SECURE_TOKEN` |
+| `AUTH_SECRET` | Random secret of at least 32 characters for signing login sessions | Generate a unique secret |
 | `NODE_ENV` | Run context (development, production) | `development` |
 
 ### Frontend Variables (`auraflow-frontend/.env.local`)
@@ -176,7 +183,7 @@ AuraFlow/
    ```bash
    cp .env.example .env
    ```
-4. Populate your variables, especially `GEMINI_API_KEY` and `WEBHOOK_SECRET`.
+4. Populate your variables, especially `GEMINI_API_KEY`, `WEBHOOK_SECRET`, and `AUTH_SECRET`. Generate a unique session secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 
 ### Frontend Setup
 1. Open a terminal in the frontend folder:

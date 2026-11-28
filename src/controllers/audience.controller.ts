@@ -9,6 +9,6 @@ const buildSchema = z.object({
 
 export const buildAudienceHandler = asyncHandler(async (req: Request, res: Response) => {
   const { query } = buildSchema.parse(req.body);
-  const result = await buildAudience(query);
+  const result = await buildAudience(query, res.locals.authUserId);
   res.status(200).json({ success: true, data: result });
 });

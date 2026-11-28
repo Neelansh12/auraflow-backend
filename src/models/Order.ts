@@ -1,6 +1,7 @@
-import { Schema, model, Document } from "mongoose";
+import { Schema, model, Document, Types } from "mongoose";
 
 export interface IOrder extends Document {
+  ownerId: Types.ObjectId;
   orderId: string;
   customerId: string;
   productName: string;
@@ -13,11 +14,14 @@ export interface IOrder extends Document {
 
 const orderSchema = new Schema<IOrder>(
   {
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     orderId: {
       type: String,
       required: true,
-      unique: true,
-      index: true,
     },
     customerId: {
       type: String,
@@ -48,7 +52,8 @@ const orderSchema = new Schema<IOrder>(
 );
 
 // Compound indexes
-orderSchema.index({ customerId: 1, purchaseDate: -1 });
-orderSchema.index({ category: 1, purchaseDate: -1 });
+orderSchema.index({ ownerId: 1, orderId: 1 }, { unique: true });
+orderSchema.index({ ownerId: 1, customerId: 1, purchaseDate: -1 });
+orderSchema.index({ ownerId: 1, category: 1, purchaseDate: -1 });
 
 export const Order = model<IOrder>("Order", orderSchema);

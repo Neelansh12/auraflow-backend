@@ -7,6 +7,7 @@ import { logger } from "../../utils/logger";
 interface SendPayload {
   communicationId: string;
   campaignId: string;
+  ownerId: string;
   customerId: string;
   channel: string;
   message: string;

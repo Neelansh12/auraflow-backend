@@ -10,8 +10,8 @@ const askSchema = z.object({
 
 export const askAdvisorHandler = asyncHandler(async (req: Request, res: Response) => {
   const { question } = askSchema.parse(req.body);
-  const stats = await getCustomerStats();
-  const answer = await askAdvisor(question);
+  const stats = await getCustomerStats(res.locals.authUserId);
+  const answer = await askAdvisor(question, res.locals.authUserId);
   res.status(200).json({ success: true, data: { answer, stats } });
 });
 

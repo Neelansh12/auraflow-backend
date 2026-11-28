@@ -3,23 +3,25 @@
 
 import { Communication } from "../models/Communication";
 import { Campaign } from "../models/Campaign";
+import { Types } from "mongoose";
 
 function round(n: number): number {
   return Math.round(n * 10) / 10; // One decimal place
 }
 
-export async function getCampaignAnalytics(campaignId: string) {
-  const campaign = await Campaign.findById(campaignId).lean();
+export async function getCampaignAnalytics(campaignId: string, ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
+  const campaign = await Campaign.findOne({ _id: campaignId, ownerId }).lean();
   if (!campaign) throw Object.assign(new Error("Campaign not found"), { statusCode: 404 });
 
   // Run database aggregations to retrieve status and cumulative event counts in just 2 queries
   const [statusCounts, eventCounts] = await Promise.all([
     Communication.aggregate([
-      { $match: { campaignId: campaign._id } },
+      { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
       { $group: { _id: "$status", count: { $sum: 1 } } }
     ]),
     Communication.aggregate([
-      { $match: { campaignId: campaign._id } },
+      { $match: { ownerId: ownerObjectId, campaignId: campaign._id } },
       { $unwind: "$events" },
       { $group: { _id: "$events.eventType", count: { $sum: 1 } } }
     ])
@@ -76,13 +78,16 @@ export async function getCampaignAnalytics(campaignId: string) {
   };
 }
 
-export async function getGlobalAnalytics() {
+export async function getGlobalAnalytics(ownerId: string) {
+  const ownerObjectId = new Types.ObjectId(ownerId);
   // Run global database aggregations to retrieve status and cumulative event counts in just 2 queries
   const [statusCounts, eventCounts] = await Promise.all([
     Communication.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       { $group: { _id: "$status", count: { $sum: 1 } } }
     ]),
     Communication.aggregate([
+      { $match: { ownerId: ownerObjectId } },
       { $unwind: "$events" },
       { $group: { _id: "$events.eventType", count: { $sum: 1 } } }
     ])

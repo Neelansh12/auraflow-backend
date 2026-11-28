@@ -2,8 +2,8 @@ import { generateAdvisorAnswer } from "../services/gemini.service";
 import { getDashboardStats } from "../services/customer.service";
 import { getCampaigns } from "../services/campaign.service";
 
-async function buildContextSummary(): Promise<string> {
-  const [stats, campaigns] = await Promise.all([getDashboardStats(), getCampaigns()]);
+async function buildContextSummary(ownerId: string): Promise<string> {
+  const [stats, campaigns] = await Promise.all([getDashboardStats(ownerId), getCampaigns(ownerId)]);
   const tierInfo = Object.entries(stats.tierBreakdown)
     .map(([tier, count]) => `${tier}: ${count}`)
     .join(", ");
@@ -20,8 +20,8 @@ async function buildContextSummary(): Promise<string> {
   ].join("\n");
 }
 
-export async function askAdvisor(question: string): Promise<string> {
+export async function askAdvisor(question: string, ownerId: string): Promise<string> {
   if (!question?.trim()) throw new Error("Question cannot be empty");
-  const context = await buildContextSummary();
+  const context = await buildContextSummary(ownerId);
   return generateAdvisorAnswer(question, context);
 }

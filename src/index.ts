@@ -5,6 +5,8 @@ import { connectDB } from "./config/db";
 import { env } from "./config/env";
 import { logger } from "./utils/logger";
 import { errorHandler } from "./middleware/errorHandler";
+import { requireAuth } from "./middleware/requireAuth";
+import { requireInternalChannel } from "./middleware/requireInternalChannel";
 
 // Routes
 import customerRoutes  from "./routes/customer.routes";
@@ -15,6 +17,7 @@ import advisorRoutes   from "./routes/advisor.routes";
 import webhookRoutes   from "./routes/webhook.routes";
 import channelRoutes   from "./routes/channel.routes";
 import insightRoutes   from "./routes/insight.routes";
+import authRoutes      from "./routes/auth.routes";
 
 const app = express();
 
@@ -33,14 +36,15 @@ app.get("/health", (_, res) => {
 });
 
 // Mount routes
-app.use("/api/customers",  customerRoutes);
-app.use("/api/audience",   audienceRoutes);
-app.use("/api/campaigns",  campaignRoutes);
-app.use("/api/analytics",  analyticsRoutes);
-app.use("/api/advisor",    advisorRoutes);
-app.use("/api/webhook",    webhookRoutes);
-app.use("/api/channel",    channelRoutes);
-app.use("/api/insights",   insightRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/webhook", webhookRoutes);
+app.use("/api/customers", requireAuth, customerRoutes);
+app.use("/api/audience", requireAuth, audienceRoutes);
+app.use("/api/campaigns", requireAuth, campaignRoutes);
+app.use("/api/analytics", requireAuth, analyticsRoutes);
+app.use("/api/advisor", requireAuth, advisorRoutes);
+app.use("/api/channel", requireInternalChannel, channelRoutes);
+app.use("/api/insights", requireAuth, insightRoutes);
 
 // Global error handler — must be last
 app.use(errorHandler);

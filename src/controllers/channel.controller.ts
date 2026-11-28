@@ -9,6 +9,7 @@ import { sendToChannel } from "../services/channel/channel.service";
 const sendPayloadSchema = z.object({
   communicationId: z.string().min(1, "communicationId is required"),
   campaignId:      z.string().min(1, "campaignId is required"),
+  ownerId:         z.string().min(1, "ownerId is required"),
   customerId:      z.string().min(1, "customerId is required"),
   channel:         z.string().min(1, "channel is required"),
   message:         z.string().min(1, "message is required"),

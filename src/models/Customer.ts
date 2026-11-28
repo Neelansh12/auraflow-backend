@@ -1,6 +1,7 @@
-import { Schema, model, Document } from "mongoose";
+import { Schema, model, Document, Types } from "mongoose";
 
 export interface ICustomer extends Document {
+  ownerId: Types.ObjectId;
   customerId: string;
   name: string;
   email: string;
@@ -19,11 +20,14 @@ export interface ICustomer extends Document {
 
 const customerSchema = new Schema<ICustomer>(
   {
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     customerId: {
       type: String,
       required: true,
-      unique: true,
-      index: true,
     },
     name: {
       type: String,
@@ -32,8 +36,6 @@ const customerSchema = new Schema<ICustomer>(
     email: {
       type: String,
       required: true,
-      unique: true,
-      index: true,
     },
     phone: {
       type: String,
@@ -77,7 +79,9 @@ const customerSchema = new Schema<ICustomer>(
 );
 
 // Compound indexes
-customerSchema.index({ totalSpend: -1, lastOrderDate: -1 });
-customerSchema.index({ loyaltyTier: 1, preferredCategory: 1 });
+customerSchema.index({ ownerId: 1, customerId: 1 }, { unique: true });
+customerSchema.index({ ownerId: 1, email: 1 }, { unique: true });
+customerSchema.index({ ownerId: 1, totalSpend: -1, lastOrderDate: -1 });
+customerSchema.index({ ownerId: 1, loyaltyTier: 1, preferredCategory: 1 });
 
 export const Customer = model<ICustomer>("Customer", customerSchema);

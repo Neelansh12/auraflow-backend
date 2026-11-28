@@ -37,7 +37,7 @@ export const generateCampaignMessage = asyncHandler(async (req: Request, res: Re
 
 export const createCampaign = asyncHandler(async (req: Request, res: Response) => {
   const body = createSchema.parse(req.body);
-  const campaign = await createAndLaunchCampaign(body);
+  const campaign = await createAndLaunchCampaign(body, res.locals.authUserId);
   res.status(201).json({
     success: true,
     data: campaign,
@@ -46,7 +46,7 @@ export const createCampaign = asyncHandler(async (req: Request, res: Response) =
 });
 
 export const listCampaigns = asyncHandler(async (_req: Request, res: Response) => {
-  const campaigns = await getCampaigns();
+  const campaigns = await getCampaigns(res.locals.authUserId);
   res.status(200).json({ success: true, data: campaigns, total: campaigns.length });
 });
 
@@ -59,6 +59,6 @@ export const getCampaign = asyncHandler(async (req: Request, res: Response) => {
     return;
   }
 
-  const details = await getCampaignDetails(campaignId);
+  const details = await getCampaignDetails(campaignId, res.locals.authUserId);
   res.status(200).json({ success: true, data: details });
 });

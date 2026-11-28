@@ -1,9 +1,10 @@
-import { Schema, model, Document } from "mongoose";
+import { Schema, model, Document, Types } from "mongoose";
 
 export type CampaignStatus = "ACTIVE" | "COMPLETED" | "FAILED";
 export type CampaignChannel = "EMAIL" | "SMS" | "WHATSAPP" | "PUSH";
 
 export interface ICampaign extends Document {
+  ownerId: Types.ObjectId;
   campaignName: string;
   objective: string;
   naturalLanguageQuery?: string;
@@ -21,6 +22,12 @@ export interface ICampaign extends Document {
 
 const campaignSchema = new Schema<ICampaign>(
   {
+    ownerId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     campaignName: {
       type: String,
       required: true,
